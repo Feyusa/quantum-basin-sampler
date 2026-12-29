@@ -1,0 +1,116 @@
+{
+  "timeout_seconds": 300,
+  "sizes": [
+    9,
+    12,
+    16,
+    20,
+    24,
+    32,
+    40,
+    60,
+    80,
+    100
+  ],
+  "geometry_templates": [
+    {
+      "kind": "kagome",
+      "spacing": 5.0
+    },
+    {
+      "kind": "triangular",
+      "spacing": 5.0
+    },
+    {
+      "kind": "square",
+      "spacing": 5.0
+    },
+    {
+      "kind": "jittered_kagome",
+      "spacing": 6.0,
+      "jitter_fraction": 0.05,
+      "min_distance": 5.0
+    }
+  ],
+  "backends": [
+    {
+      "name": "emu_mps",
+      "options": {
+        "dt": 10,
+        "precision": 1e-07,
+        "max_bond_dim": 64,
+        "num_gpus_to_use": 0
+      }
+    },
+    {
+      "name": "emu_mps",
+      "options": {
+        "dt": 5,
+        "precision": 1e-09,
+        "max_bond_dim": 128,
+        "num_gpus_to_use": 0
+      }
+    }
+  ],
+  "seeds": [
+    7,
+    19,
+    31
+  ],
+  "experiment": {
+    "experiment_name": "local_scaling",
+    "shots": 128,
+    "bootstrap_resamples": 0,
+    "device_profile": "ruby_proxy",
+    "require_ruby_proxy": true,
+    "descent_rule": "steepest",
+    "exact_analysis_max_spins": 10,
+    "compute_exact_barriers": false,
+    "pairwise_relations": false,
+    "pulse_grid": {
+      "omega_mhz": [
+        2.0
+      ],
+      "delta_initial_mhz": [
+        -6.0
+      ],
+      "delta_target_mhz": [
+        3.0
+      ],
+      "rise_ns": [
+        100
+      ],
+      "sweep_ns": [
+        200
+      ],
+      "hold_ns": [
+        0
+      ],
+      "fall_ns": [
+        100
+      ]
+    },
+    "classical_baselines": [
+      {
+        "name": "uniform_random"
+      },
+      {
+        "name": "metropolis",
+        "temperature_mhz": 1.0,
+        "burn_in_sweeps": 10,
+        "sweeps_between_samples": 2
+      },
+      {
+        "name": "simulated_annealing",
+        "temperature_steps": 10,
+        "sweeps_per_temperature": 1
+      },
+      {
+        "name": "parallel_tempering",
+        "replicas": 4,
+        "burn_in_cycles": 10,
+        "cycles_between_samples": 2
+      }
+    ]
+  }
+}

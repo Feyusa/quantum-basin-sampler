@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from itertools import product
-from typing import Any, Iterable
+from typing import Any
 
 import numpy as np
 
@@ -105,6 +106,8 @@ def build_sequence(
     geometry: Geometry,
     parameters: PulseParameters,
     device_profile: str = "ruby_proxy",
+    *,
+    device=None,
 ):
     """Create the controlled nonadiabatic Pulser sequence.
 
@@ -115,9 +118,9 @@ def build_sequence(
     from pulser import Pulse, Sequence
     from pulser.waveforms import RampWaveform
 
-    if device_profile == "ruby_proxy":
+    if device is None and device_profile == "ruby_proxy":
         assert_proxy_compatible(geometry, parameters)
-    device = pulser_device(device_profile)
+    device = pulser_device(device_profile) if device is None else device
     register = geometry.to_register()
     sequence = Sequence(register, device)
     sequence.declare_channel("rydberg", "rydberg_global")
@@ -179,4 +182,3 @@ def blockade_ratio(
     masked = np.where(np.eye(geometry.n_atoms, dtype=bool), np.inf, distances)
     spacing = float(np.median(masked.min(axis=1)))
     return radius / spacing
-

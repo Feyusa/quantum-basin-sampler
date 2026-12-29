@@ -21,3 +21,11 @@ results/*
 !results/quickstart_verified/plots/*.png
 !results/n12_coarse_scan/plots/*.png
 .DS_Store
+
+# Machine-specific TRUBA deployment notes, results and handoff archives
+/hpc/truba/results/
+/hpc/truba/artifacts/
+/hpc/truba/ARTIFACT_MANIFEST.json
+/hpc/truba/README.md
+/hpc/truba/TECHNICAL_REPORT.md
+/hpc/truba/PERFORMANCE.md

@@ -20,6 +20,17 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    for command in ("signed-validate", "signed-plan", "signed-run"):
+        signed = subparsers.add_parser(command, help="general signed-spin simulation")
+        signed.add_argument("--config", type=Path, required=True)
+        if command in {"signed-plan", "signed-run"}:
+            signed.add_argument("--output", type=Path, required=True)
+            signed.add_argument(
+                "--only", type=int, help="one disorder seed for isolated task execution"
+            )
+    collect = subparsers.add_parser("signed-aggregate")
+    collect.add_argument("--output", type=Path, required=True)
+
     validate = subparsers.add_parser(
         "validate", help="validate config and provisional RUBY constraints"
     )
@@ -44,6 +55,15 @@ def _build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--config", type=Path, required=True)
     scan.add_argument("--output", type=Path, required=True)
 
+    sweep = subparsers.add_parser(
+        "sweep", help="resumable local N/geometry/backend matrix"
+    )
+    sweep.add_argument("--config", type=Path, required=True)
+    sweep.add_argument("--output", type=Path, required=True)
+    sweep.add_argument("--dry-run", action="store_true")
+    sweep.add_argument("--limit", type=int)
+    sweep.add_argument("--only", help="job ID from plan.csv")
+
     resources = subparsers.add_parser(
         "resources", help="calculate shot inventory and QPU-hour sensitivity"
     )
@@ -54,6 +74,19 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     args = _build_parser().parse_args(argv)
+    if args.command.startswith("signed-"):
+        from qbasin.experiments.signed import aggregate, run_campaign, validate
+
+        if args.command == "signed-validate":
+            result = validate(read_json(args.config))
+        elif args.command == "signed-plan":
+            result = run_campaign(args.config, args.output, plan_only=True)
+        elif args.command == "signed-run":
+            result = run_campaign(args.config, args.output, only=args.only)
+        else:
+            result = aggregate(args.output)
+        print(json.dumps(result, indent=2))
+        return
     if args.command == "validate":
         report = validate_configuration(read_json(args.config))
         if args.output:
@@ -77,6 +110,22 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "scan":
         manifest = run_experiment(args.config, args.output)
         print(json.dumps(manifest, indent=2, sort_keys=True))
+        return
+    if args.command == "sweep":
+        from qbasin.sweep import run_sweep
+
+        print(
+            json.dumps(
+                run_sweep(
+                    args.config,
+                    args.output,
+                    dry_run=args.dry_run,
+                    limit=args.limit,
+                    only=args.only,
+                ),
+                indent=2,
+            )
+        )
         return
     if args.command == "resources":
         budget = calculate_resource_budget(read_json(args.config))

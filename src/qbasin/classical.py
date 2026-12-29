@@ -96,7 +96,13 @@ def metropolis_samples(
     for sweep in range(total_sweeps):
         for _ in range(landscape.n_spins):
             index = int(rng.integers(0, landscape.n_spins))
-            delta_energy = float(landscape.flip_costs(occupations)[index])
+            delta_energy = float(
+                (1 - 2 * occupations[index])
+                * (
+                    landscape.interaction[index] @ occupations
+                    - landscape.delta_vector[index]
+                )
+            )
             evaluations += 1
             if delta_energy <= 0 or rng.random() < np.exp(-delta_energy / temperature):
                 occupations[index] ^= 1
@@ -140,8 +146,10 @@ def simulated_annealing_samples(
     if temperature_steps < 2 or sweeps_per_temperature <= 0:
         raise ValueError("invalid annealing schedule")
     rng = np.random.default_rng(seed)
-    temperatures = 2.0 * np.pi * np.geomspace(
-        temperature_start_mhz, temperature_end_mhz, temperature_steps
+    temperatures = (
+        2.0
+        * np.pi
+        * np.geomspace(temperature_start_mhz, temperature_end_mhz, temperature_steps)
     )
     counts: Counter[str] = Counter()
     evaluations = 0
@@ -152,7 +160,13 @@ def simulated_annealing_samples(
         for temperature in temperatures:
             for _ in range(sweeps_per_temperature * landscape.n_spins):
                 index = int(rng.integers(0, landscape.n_spins))
-                delta_energy = float(landscape.flip_costs(occupations)[index])
+                delta_energy = float(
+                    (1 - 2 * occupations[index])
+                    * (
+                        landscape.interaction[index] @ occupations
+                        - landscape.delta_vector[index]
+                    )
+                )
                 evaluations += 1
                 if delta_energy <= 0 or rng.random() < np.exp(
                     -delta_energy / temperature
@@ -198,18 +212,16 @@ def parallel_tempering_samples(
         raise ValueError("invalid burn-in or sampling interval")
 
     rng = np.random.default_rng(seed)
-    temperatures = 2.0 * np.pi * np.geomspace(
-        temperature_min_mhz, temperature_max_mhz, replicas
+    temperatures = (
+        2.0 * np.pi * np.geomspace(temperature_min_mhz, temperature_max_mhz, replicas)
     )
     betas = 1.0 / temperatures
     states = np.asarray(
         [_random_occupations(rng, landscape.n_spins) for _ in range(replicas)]
     )
-    energies = np.asarray(
-        [landscape.energy_of_occupations(state) for state in states]
-    )
+    energies = np.asarray([landscape.energy_of_occupations(state) for state in states])
     counts: Counter[str] = Counter()
-    evaluations = replicas
+    evaluations = 0
     accepted = 0
     attempted_exchanges = 0
     accepted_exchanges = 0
@@ -220,7 +232,13 @@ def parallel_tempering_samples(
         for replica in range(replicas):
             for _ in range(landscape.n_spins):
                 index = int(rng.integers(0, landscape.n_spins))
-                delta_energy = float(landscape.flip_costs(states[replica])[index])
+                delta_energy = float(
+                    (1 - 2 * states[replica, index])
+                    * (
+                        landscape.interaction[index] @ states[replica]
+                        - landscape.delta_vector[index]
+                    )
+                )
                 evaluations += 1
                 if delta_energy <= 0 or rng.random() < np.exp(
                     -betas[replica] * delta_energy
@@ -233,9 +251,7 @@ def parallel_tempering_samples(
         for left in range(parity, replicas - 1, 2):
             right = left + 1
             attempted_exchanges += 1
-            exponent = (betas[left] - betas[right]) * (
-                energies[left] - energies[right]
-            )
+            exponent = (betas[left] - betas[right]) * (energies[left] - energies[right])
             if exponent >= 0 or rng.random() < np.exp(exponent):
                 states[[left, right]] = states[[right, left]]
                 energies[[left, right]] = energies[[right, left]]
@@ -261,6 +277,7 @@ def parallel_tempering_samples(
             "replicas": replicas,
             "burn_in_cycles": burn_in_cycles,
             "cycles_between_samples": cycles_between_samples,
+            "initial_full_energy_evaluations": replicas,
             "attempted_exchanges": attempted_exchanges,
             "accepted_exchanges": accepted_exchanges,
             "exchange_acceptance_rate": (
@@ -296,4 +313,3 @@ def run_classical_sampler(
         seed=seed,
         **specification,
     )
-

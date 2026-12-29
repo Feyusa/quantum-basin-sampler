@@ -24,6 +24,7 @@ def summarize_basin_distribution(
     *,
     reference_minima: set[str] | None = None,
     low_energy_tolerance_mhz: float = 0.25,
+    reference_energy_mhz: float | None = None,
 ) -> dict[str, Any]:
     """Return interpretable concentration, quality and diversity statistics."""
     probabilities = _probabilities(basin_counts)
@@ -38,9 +39,13 @@ def summarize_basin_distribution(
     mean_overlap = float(sum(q * mass for q, mass in pq.items()))
     mean_hamming = 0.5 * landscape.n_spins * (1.0 - mean_overlap)
     global_best = (
-        min(landscape.energy(state) / (2.0 * np.pi) for state in reference_minima)
-        if reference_minima
-        else float(np.min(energies))
+        reference_energy_mhz
+        if reference_energy_mhz is not None
+        else (
+            min(landscape.energy(state) / (2.0 * np.pi) for state in reference_minima)
+            if reference_minima
+            else float(np.min(energies))
+        )
     )
     low_energy_states = {
         state
@@ -66,13 +71,20 @@ def summarize_basin_distribution(
         "mean_replica_overlap": mean_overlap,
         "mean_pairwise_hamming": mean_hamming,
         "negative_overlap_mass": float(sum(mass for q, mass in pq.items() if q < 0)),
+        "low_energy_reference": (
+            "exact"
+            if reference_minima
+            else "shared_observed"
+            if reference_energy_mhz is not None
+            else "method_observed"
+        ),
         "low_energy_threshold_mhz": global_best + low_energy_tolerance_mhz,
         "low_energy_mass": float(
             sum(probabilities[state] for state in low_energy_states)
         ),
         "unique_low_energy_basins": len(low_energy_states),
     }
-    if reference_minima is not None:
+    if reference_minima:
         result["reference_minima"] = len(reference_minima)
         result["reference_basin_coverage"] = len(
             set(probabilities).intersection(reference_minima)
@@ -119,6 +131,8 @@ def bootstrap_metric_intervals(
     *,
     reference_minima: set[str] | None = None,
     resamples: int = 500,
+    reference_energy_mhz: float | None = None,
+    low_energy_tolerance_mhz: float = 0.25,
     confidence_level: float = 0.95,
     seed: int = 0,
 ) -> dict[str, Any]:
@@ -140,19 +154,22 @@ def bootstrap_metric_intervals(
         raise ValueError("bootstrap requires positive integer counts")
     shots = int(integer_counts.sum())
     probabilities = integer_counts / shots
+    if reference_energy_mhz is None:
+        support = reference_minima if reference_minima else states
+        reference_energy_mhz = min(landscape.energy(s) / (2 * np.pi) for s in support)
     rng = np.random.default_rng(seed)
     sampled_metrics: dict[str, list[float]] = {}
     for _ in range(resamples):
         draw = rng.multinomial(shots, probabilities)
         resampled = {
-            state: int(count)
-            for state, count in zip(states, draw)
-            if count > 0
+            state: int(count) for state, count in zip(states, draw) if count > 0
         }
         metrics = summarize_basin_distribution(
             resampled,
             landscape,
             reference_minima=reference_minima,
+            reference_energy_mhz=reference_energy_mhz,
+            low_energy_tolerance_mhz=low_energy_tolerance_mhz,
         )
         for name, value in metrics.items():
             if isinstance(value, (int, float)) and np.isfinite(value):

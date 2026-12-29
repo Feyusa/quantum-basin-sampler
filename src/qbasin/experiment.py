@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import resource
+import sys
 from collections import Counter
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 import numpy as np
@@ -53,7 +56,7 @@ def _probabilities(counts: Counter[str]) -> dict[str, float]:
 
 
 def _landscape_key(geometry: Geometry, pulse: PulseParameters) -> str:
-    return f"{geometry.name}__delta_{pulse.delta_target_mhz:+.6g}MHz"
+    return f"{geometry.name}_{hashlib.sha256(geometry.coordinates.tobytes()).hexdigest()[:12]}__delta_{float(pulse.delta_target_mhz).hex()}"
 
 
 _PRIMARY_INTERVAL_METRICS = (
@@ -114,9 +117,10 @@ def validate_configuration(config: dict[str, Any]) -> dict[str, Any]:
         for pulse in pulses
         if pulse_issues(pulse)
     ]
-    report["valid_for_proxy"] = not any(
-        entry["ruby_proxy_issues"] for entry in report["geometries"]
-    ) and not report["pulse_issues"]
+    report["valid_for_proxy"] = (
+        not any(entry["ruby_proxy_issues"] for entry in report["geometries"])
+        and not report["pulse_issues"]
+    )
     return report
 
 
@@ -149,6 +153,7 @@ def _write_exact_landscape_artifacts(
 
 def run_experiment(config_path: Path, output_dir: Path) -> dict[str, Any]:
     """Execute every configured geometry/pulse point and matched baseline."""
+    experiment_started = perf_counter()
     config = read_json(config_path)
     validation = validate_configuration(config)
     if config.get("require_ruby_proxy", True) and not validation["valid_for_proxy"]:
@@ -172,6 +177,16 @@ def run_experiment(config_path: Path, output_dir: Path) -> dict[str, Any]:
         raise ValueError("bootstrap_resamples cannot be negative")
     descent_rule = str(config.get("descent_rule", "steepest"))
     classical_specs = list(config.get("classical_baselines", []))
+    if len({spec["name"] for spec in classical_specs}) != len(classical_specs):
+        raise ValueError(
+            "baseline names must be unique; use separate sweep jobs for parameter variants"
+        )
+    if len(
+        {g.name for g in [build_geometry(spec) for spec in config["geometries"]]}
+    ) != len(config["geometries"]):
+        raise ValueError(
+            "geometry names must be unique; use separate sweep jobs for spacing variants"
+        )
     geometries = [build_geometry(spec) for spec in config["geometries"]]
     pulses = expand_pulse_grid(config["pulse_grid"])
 
@@ -179,9 +194,7 @@ def run_experiment(config_path: Path, output_dir: Path) -> dict[str, Any]:
     summary_rows: list[dict[str, Any]] = []
     comparison_rows: list[dict[str, Any]] = []
     exact_cache: dict[str, Any] = {}
-    classical_cache: dict[
-        tuple[str, str, int], tuple[ClassicalSampleResult, Any]
-    ] = {}
+    classical_cache: dict[tuple[str, str, int], tuple[ClassicalSampleResult, Any]] = {}
 
     for geometry_index, geometry in enumerate(geometries):
         descriptors = classify_geometry(geometry)
@@ -235,6 +248,9 @@ def run_experiment(config_path: Path, output_dir: Path) -> dict[str, Any]:
                 shots=shots,
                 device_profile=device_profile,
                 seed=quantum_seed,
+                backend=str(config.get("quantum_backend", "qutip")),
+                backend_options=config.get("backend_options", {}),
+                max_statevector_gib=float(config.get("max_statevector_gib", 1.0)),
             )
             quantum_mapping = map_samples_to_basins(
                 quantum.counts,
@@ -242,87 +258,7 @@ def run_experiment(config_path: Path, output_dir: Path) -> dict[str, Any]:
                 rule=descent_rule,
                 seed=_stable_seed(base_seed, run_id, "quantum_descent"),
             )
-            quantum_metrics = summarize_basin_distribution(
-                quantum_mapping.basin_counts,
-                landscape,
-                reference_minima=reference_minima,
-            )
-            quantum_bootstrap = (
-                bootstrap_metric_intervals(
-                    quantum_mapping.basin_counts,
-                    landscape,
-                    reference_minima=reference_minima,
-                    resamples=bootstrap_resamples,
-                    confidence_level=confidence_level,
-                    seed=_stable_seed(base_seed, run_id, "quantum_bootstrap"),
-                )
-                if bootstrap_resamples
-                else None
-            )
-            quantum_overlap = overlap_distribution(
-                quantum_mapping.basin_counts, landscape.n_spins
-            )
-            quantum_hierarchy = hamming_linkage(quantum_mapping.basin_counts)
-            quantum_probabilities = _probabilities(quantum_mapping.basin_counts)
-
-            run_payload: dict[str, Any] = {
-                "run_id": run_id,
-                "replicate": replicate_index,
-                "geometry": geometry.name,
-                "geometry_descriptors": descriptors.to_dict(),
-                "pulse": pulse.to_dict(),
-                "landscape_key": landscape_key,
-                "quantum": {
-                    "metadata": quantum.metadata(),
-                    "raw_counts": quantum.counts,
-                    "basin_mapping": quantum_mapping.metadata(),
-                    "basin_counts": quantum_mapping.basin_counts,
-                    "basin_table": basin_table(
-                        quantum_mapping.basin_counts, landscape
-                    ),
-                    "metrics": quantum_metrics,
-                    "bootstrap": quantum_bootstrap,
-                    "overlap_distribution": quantum_overlap,
-                    "hamming_hierarchy": quantum_hierarchy,
-                    "pairwise_relations": pairwise_basin_relations(
-                        quantum_mapping.basin_counts, landscape
-                    ),
-                },
-                "classical_baselines": {},
-            }
-
-            common = {
-                "run_id": run_id,
-                "geometry": geometry.name,
-                "family": geometry.family,
-                "n_atoms": geometry.n_atoms,
-                "device_profile": device_profile,
-                "replicate": replicate_index,
-                "omega_mhz": pulse.omega_mhz,
-                "delta_initial_mhz": pulse.delta_initial_mhz,
-                "delta_target_mhz": pulse.delta_target_mhz,
-                "delta_over_omega": pulse.delta_over_omega,
-                "sweep_ns": pulse.sweep_ns,
-                "hold_ns": pulse.hold_ns,
-                "fall_ns": pulse.fall_ns,
-                "sweep_rate_mhz_per_us": pulse.sweep_rate_mhz_per_us,
-                "blockade_ratio": quantum.blockade_ratio,
-            }
-            summary_rows.append(
-                {
-                    **common,
-                    "method": "quantum",
-                    **quantum_metrics,
-                    **_interval_columns(quantum_bootstrap),
-                    "wall_seconds": quantum.wall_seconds,
-                    "generation_energy_evaluations": None,
-                    "descent_flip_cost_evaluations": quantum_mapping.descent_flip_cost_evaluations,
-                }
-            )
-
-            overlap_panels: dict[str, dict[float, float]] = {
-                "quantum": quantum_overlap
-            }
+            # Shared threshold: exact when available; otherwise pooled observed best.
             for baseline_index, baseline_spec in enumerate(classical_specs):
                 baseline_name = str(baseline_spec["name"])
                 cache_key = (landscape_key, baseline_name, replicate_index)
@@ -353,16 +289,117 @@ def run_experiment(config_path: Path, output_dir: Path) -> dict[str, Any]:
                     )
                     classical_cache[cache_key] = (baseline, mapping)
                 baseline, mapping = classical_cache[cache_key]
+            pooled = set(quantum_mapping.basin_counts)
+            for baseline_spec in classical_specs:
+                pooled.update(
+                    classical_cache[
+                        (landscape_key, str(baseline_spec["name"]), replicate_index)
+                    ][1].basin_counts
+                )
+            reference_energy = min(
+                landscape.energy(state) / (2 * np.pi)
+                for state in (reference_minima or pooled)
+            )
+            quantum_metrics = summarize_basin_distribution(
+                quantum_mapping.basin_counts,
+                landscape,
+                reference_minima=reference_minima,
+                reference_energy_mhz=reference_energy,
+            )
+            quantum_bootstrap = (
+                bootstrap_metric_intervals(
+                    quantum_mapping.basin_counts,
+                    landscape,
+                    reference_minima=reference_minima,
+                    reference_energy_mhz=reference_energy,
+                    resamples=bootstrap_resamples,
+                    confidence_level=confidence_level,
+                    seed=_stable_seed(base_seed, run_id, "quantum_bootstrap"),
+                )
+                if bootstrap_resamples
+                else None
+            )
+            quantum_overlap = overlap_distribution(
+                quantum_mapping.basin_counts, landscape.n_spins
+            )
+            quantum_hierarchy = hamming_linkage(quantum_mapping.basin_counts)
+            quantum_probabilities = _probabilities(quantum_mapping.basin_counts)
+
+            run_payload: dict[str, Any] = {
+                "run_id": run_id,
+                "replicate": replicate_index,
+                "geometry": geometry.name,
+                "geometry_descriptors": descriptors.to_dict(),
+                "pulse": pulse.to_dict(),
+                "landscape_key": landscape_key,
+                "quantum": {
+                    "metadata": quantum.metadata(),
+                    "raw_counts": quantum.counts,
+                    "basin_mapping": quantum_mapping.metadata(),
+                    "basin_counts": quantum_mapping.basin_counts,
+                    "basin_table": basin_table(quantum_mapping.basin_counts, landscape),
+                    "metrics": quantum_metrics,
+                    "bootstrap": quantum_bootstrap,
+                    "overlap_distribution": quantum_overlap,
+                    "hamming_hierarchy": quantum_hierarchy,
+                    "pairwise_relations": (
+                        pairwise_basin_relations(
+                            quantum_mapping.basin_counts, landscape
+                        )
+                        if config.get("pairwise_relations", True)
+                        else []
+                    ),
+                },
+                "classical_baselines": {},
+            }
+
+            common = {
+                "run_id": run_id,
+                "geometry": geometry.name,
+                "family": geometry.family,
+                "n_atoms": geometry.n_atoms,
+                "device_profile": device_profile,
+                "replicate": replicate_index,
+                "omega_mhz": pulse.omega_mhz,
+                "delta_initial_mhz": pulse.delta_initial_mhz,
+                "delta_target_mhz": pulse.delta_target_mhz,
+                "delta_over_omega": pulse.delta_over_omega,
+                "sweep_ns": pulse.sweep_ns,
+                "hold_ns": pulse.hold_ns,
+                "fall_ns": pulse.fall_ns,
+                "sweep_rate_mhz_per_us": pulse.sweep_rate_mhz_per_us,
+                "blockade_ratio": quantum.blockade_ratio,
+            }
+            summary_rows.append(
+                {
+                    **common,
+                    "method": "quantum",
+                    "quantum_backend": quantum.backend,
+                    **quantum_metrics,
+                    **_interval_columns(quantum_bootstrap),
+                    "wall_seconds": quantum.wall_seconds,
+                    "generation_energy_evaluations": None,
+                    "descent_flip_cost_evaluations": quantum_mapping.descent_flip_cost_evaluations,
+                }
+            )
+
+            overlap_panels: dict[str, dict[float, float]] = {"quantum": quantum_overlap}
+            for baseline_index, baseline_spec in enumerate(classical_specs):
+                baseline_name = str(baseline_spec["name"])
+                cache_key = (landscape_key, baseline_name, replicate_index)
+                baseline, mapping = classical_cache[cache_key]
                 baseline_metrics = summarize_basin_distribution(
                     mapping.basin_counts,
                     landscape,
                     reference_minima=reference_minima,
+                    reference_energy_mhz=reference_energy,
                 )
                 baseline_bootstrap = (
                     bootstrap_metric_intervals(
                         mapping.basin_counts,
                         landscape,
                         reference_minima=reference_minima,
+                        reference_energy_mhz=reference_energy,
                         resamples=bootstrap_resamples,
                         confidence_level=confidence_level,
                         seed=_stable_seed(
@@ -374,6 +411,7 @@ def run_experiment(config_path: Path, output_dir: Path) -> dict[str, Any]:
                         ),
                     )
                     if bootstrap_resamples
+                    and baseline_name not in {"metropolis", "parallel_tempering"}
                     else None
                 )
                 comparison = compare_basin_distributions(
@@ -443,11 +481,16 @@ def run_experiment(config_path: Path, output_dir: Path) -> dict[str, Any]:
         )
 
     manifest = {
+        "experiment_wall_seconds": perf_counter() - experiment_started,
+        "process_peak_rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        / (2**20 if sys.platform == "darwin" else 1024),
         "experiment_name": config.get("experiment_name", config_path.stem),
-        "created_utc": datetime.now(timezone.utc).isoformat(),
+        "created_utc": datetime.now(UTC).isoformat(),
         "configuration": str(config_path),
         "output_directory": str(output_dir),
         "device_profile": device_profile,
+        "quantum_backend": config.get("quantum_backend", "qutip"),
+        "backend_options": config.get("backend_options", {}),
         "shots_per_method": shots,
         "geometries": [geometry.name for geometry in geometries],
         "pulse_points_per_geometry": len(pulses),

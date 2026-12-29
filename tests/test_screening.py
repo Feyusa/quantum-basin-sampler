@@ -1,8 +1,10 @@
+import importlib.util
 import unittest
 
 from qbasin.screening import screen_landscapes
 
 
+@unittest.skipUnless(importlib.util.find_spec("pulser"), "requires .[ruby]")
 class ScreeningTests(unittest.TestCase):
     def test_exact_screen_returns_one_row_per_geometry_and_detuning(self):
         config = {

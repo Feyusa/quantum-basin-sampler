@@ -1,0 +1,71 @@
+{
+  "timeout_seconds": 90,
+  "sizes": [
+    9,
+    12,
+    16,
+    20
+  ],
+  "geometry_templates": [
+    {
+      "kind": "kagome",
+      "spacing": 5.0
+    }
+  ],
+  "backends": [
+    {
+      "name": "emu_sv",
+      "options": {
+        "dt": 10,
+        "gpu": false
+      }
+    }
+  ],
+  "seeds": [
+    7
+  ],
+  "experiment": {
+    "experiment_name": "local_scaling",
+    "shots": 32,
+    "bootstrap_resamples": 0,
+    "device_profile": "ruby_proxy",
+    "require_ruby_proxy": true,
+    "descent_rule": "steepest",
+    "exact_analysis_max_spins": 8,
+    "compute_exact_barriers": false,
+    "pairwise_relations": false,
+    "pulse_grid": {
+      "omega_mhz": [
+        2.0
+      ],
+      "delta_initial_mhz": [
+        -6.0
+      ],
+      "delta_target_mhz": [
+        3.0
+      ],
+      "rise_ns": [
+        100
+      ],
+      "sweep_ns": [
+        200
+      ],
+      "hold_ns": [
+        0
+      ],
+      "fall_ns": [
+        100
+      ]
+    },
+    "classical_baselines": [
+      {
+        "name": "uniform_random"
+      },
+      {
+        "name": "simulated_annealing",
+        "temperature_steps": 5,
+        "sweeps_per_temperature": 1
+      }
+    ]
+  }
+}

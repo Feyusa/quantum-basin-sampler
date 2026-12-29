@@ -5,19 +5,21 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "quantum-basin-sampler"
 version = "0.1.0"
-description = "Neutral-atom quantum/classical basin-sampling benchmarks for frustrated Ising landscapes"
+description = "Quantum and classical basin sampling for disordered signed Ising graphs"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
   "matplotlib>=3.8",
   "numpy>=1.26",
-  "pulser>=1.8,<2",
-  "pulser-simulation>=1.8,<2",
   "scipy>=1.11",
 ]
 
 [project.optional-dependencies]
+ruby = ["pulser>=1.8,<2", "pulser-simulation>=1.8,<2"]
+emulators = ["pulser>=1.8,<2", "pulser-simulation>=1.8,<2", "emu-sv==2.9.1", "emu-mps==2.9.1"]
 qaptiva = [
+  "pulser>=1.8,<2",
+  "pulser-simulation>=1.8,<2",
   "myqlm>=1.13,<2",
   "pulser-myqlm>=0.8,<1",
 ]

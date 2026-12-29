@@ -1,0 +1,21 @@
+Bootstrap: docker
+From: python:3.11-slim-bookworm
+
+%files
+    requirements.lock /opt/qbasin-requirements.lock
+
+%post
+    set -eu
+    python -m venv /opt/qbasin-env
+    /opt/qbasin-env/bin/python -m pip install --no-cache-dir --only-binary=:all: -r /opt/qbasin-requirements.lock
+    /opt/qbasin-env/bin/python -m pip freeze --all > /opt/qbasin-freeze.txt
+    mkdir -p /work /results
+
+%environment
+    export PATH=/opt/qbasin-env/bin:$PATH
+    export PYTHONDONTWRITEBYTECODE=1
+    export PYTHONNOUSERSITE=1
+    export MPLBACKEND=Agg
+
+%test
+    /opt/qbasin-env/bin/python -c 'import numpy, scipy, matplotlib; print(numpy.__version__, scipy.__version__, matplotlib.__version__)'

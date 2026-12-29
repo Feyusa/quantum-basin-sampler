@@ -1,0 +1,70 @@
+{
+  "seed": 7,
+  "disorder_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "graph": {
+    "kind": "square",
+    "rows": 2,
+    "cols": 3,
+    "J": 1.0,
+    "positive_probability": 0.5
+  },
+  "exact_max_spins": 12,
+  "shots": 256,
+  "quantum": {
+    "duration": 2.0,
+    "steps": 80,
+    "a_start": 3.0,
+    "a_end": 0.0,
+    "b_start": 0.0,
+    "b_end": 1.0
+  },
+  "low_energy_excess_per_spin": 0.25,
+  "discovery_budgets": [
+    16,
+    64,
+    256
+  ],
+  "classical": [
+    {
+      "name": "uniform_random"
+    },
+    {
+      "name": "metropolis",
+      "temperature_J": 1.0,
+      "burn_in_sweeps": 20,
+      "sweeps_between_samples": 2
+    },
+    {
+      "name": "simulated_annealing",
+      "temperature_start_J": 5.0,
+      "temperature_end_J": 0.1,
+      "temperature_steps": 12,
+      "sweeps_per_temperature": 1
+    },
+    {
+      "name": "parallel_tempering",
+      "temperature_min_J": 0.2,
+      "temperature_max_J": 5.0,
+      "replicas": 4,
+      "burn_in_cycles": 20,
+      "cycles_between_samples": 2
+    }
+  ]
+}

@@ -83,7 +83,10 @@ def exact_basin_partition(
     if landscape.n_spins > max_spins:
         raise ValueError(f"exact basin partition limited to N<={max_spins}")
     counts = Counter(
-        {landscape.int_to_bitstring(state): 1 for state in range(1 << landscape.n_spins)}
+        {
+            landscape.int_to_bitstring(state): 1
+            for state in range(1 << landscape.n_spins)
+        }
     )
     return map_samples_to_basins(counts, landscape, rule=rule, seed=0)
 
@@ -96,9 +99,7 @@ def overlap_distribution(
 ) -> dict[float, float]:
     """Exact independent-replica probability mass P(q) from weighted states."""
     items = sorted(
-        (state, float(count))
-        for state, count in state_counts.items()
-        if count > 0
+        (state, float(count)) for state, count in state_counts.items() if count > 0
     )
     if not items:
         raise ValueError("state_counts has no positive entries")
@@ -110,7 +111,7 @@ def overlap_distribution(
         start = i if include_same_state else i + 1
         for j in range(start, len(items)):
             beta, count_beta = items[j]
-            distance = sum(a != b for a, b in zip(alpha, beta))
+            distance = (int(alpha, 2) ^ int(beta, 2)).bit_count()
             q = (n_spins - 2 * distance) / n_spins
             weight = (count_alpha / total) * (count_beta / total)
             if i != j:
@@ -119,9 +120,7 @@ def overlap_distribution(
     normalization = sum(distribution.values())
     if normalization <= 0:
         raise ValueError("different-state overlap requires at least two states")
-    return {
-        q: mass / normalization for q, mass in sorted(distribution.items())
-    }
+    return {q: mass / normalization for q, mass in sorted(distribution.items())}
 
 
 def basin_table(
@@ -147,4 +146,3 @@ def basin_table(
             }
         )
     return rows
-

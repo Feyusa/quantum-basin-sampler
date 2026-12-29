@@ -30,17 +30,21 @@ class Geometry:
             raise ValueError("a geometry must contain at least one atom")
         if not np.all(np.isfinite(coordinates)):
             raise ValueError("coordinates must be finite")
+        if len(np.unique(coordinates, axis=0)) != len(coordinates):
+            raise ValueError("atom coordinates must be distinct")
+        coordinates = coordinates.copy()
+        coordinates.setflags(write=False)
         object.__setattr__(self, "coordinates", coordinates)
 
     @property
     def n_atoms(self) -> int:
-        return int(len(self.coordinates))
+        return len(self.coordinates)
 
     @property
     def qubit_ids(self) -> tuple[str, ...]:
         return tuple(f"q{i}" for i in range(self.n_atoms))
 
-    def centered(self) -> "Geometry":
+    def centered(self) -> Geometry:
         return Geometry(
             name=self.name,
             coordinates=self.coordinates - self.coordinates.mean(axis=0),
@@ -199,9 +203,10 @@ def jittered_kagome_patch(
                     "disorder": "positional_correlated",
                 },
             )
-            if not require_connected or classify_geometry(
-                geometry
-            ).connected_components == 1:
+            if (
+                not require_connected
+                or classify_geometry(geometry).connected_components == 1
+            ):
                 return geometry
     raise RuntimeError(
         "could not generate a jittered Kagome patch satisfying min_distance; "
@@ -223,7 +228,7 @@ def vacancy_kagome_patch(
     radii = np.linalg.norm(parent.coordinates, axis=1)
     # Prefer removing non-boundary sites so the defect changes local constraints.
     interior = np.argsort(radii)[: max(vacancies, len(radii) // 2)]
-    removed = set(int(i) for i in rng.choice(interior, size=vacancies, replace=False))
+    removed = {int(i) for i in rng.choice(interior, size=vacancies, replace=False)}
     kept = np.array(
         [point for i, point in enumerate(parent.coordinates) if i not in removed]
     )
@@ -281,13 +286,28 @@ def random_geometric_patch(
                         "disorder": "positional_amorphous",
                     },
                 )
-                if not require_connected or classify_geometry(
-                    candidate
-                ).connected_components == 1:
+                if (
+                    not require_connected
+                    or classify_geometry(candidate).connected_components == 1
+                ):
                     return candidate
                 points = []
     raise RuntimeError(
         "failed to pack requested atoms; increase radius or lower min_distance"
+    )
+
+
+def chain_patch(n_atoms: int = 12, spacing: float = 5.0) -> Geometry:
+    """Open chain; useful for MPS scaling and a bipartite control."""
+    if n_atoms < 2 or spacing <= 0:
+        raise ValueError("chain needs N>=2 and positive spacing")
+    return Geometry(
+        f"chain_n{n_atoms}",
+        np.column_stack(
+            (spacing * (np.arange(n_atoms) - (n_atoms - 1) / 2), np.zeros(n_atoms))
+        ),
+        "clean_chain_control",
+        {"spacing_um": spacing},
     )
 
 
@@ -296,6 +316,7 @@ def build_geometry(spec: dict[str, Any]) -> Geometry:
     spec = dict(spec)
     kind = str(spec.pop("kind"))
     factories = {
+        "chain": chain_patch,
         "kagome": kagome_patch,
         "triangular": triangular_patch,
         "square": square_patch,
@@ -346,6 +367,8 @@ def classify_geometry(
     times the median nearest-neighbour distance, which usually isolates the
     first coordination shell while remaining tolerant to mild disorder.
     """
+    if geometry.n_atoms < 2:
+        raise ValueError("geometry taxonomy requires at least two atoms")
     distances = _pair_distances(geometry.coordinates)
     masked = np.where(np.eye(geometry.n_atoms, dtype=bool), np.inf, distances)
     nearest = masked.min(axis=1)
@@ -355,7 +378,10 @@ def classify_geometry(
     degrees = adjacency.sum(axis=1)
     edges = int(degrees.sum() // 2)
     components, bipartite = _components_and_bipartite(adjacency)
-    triangles = int(round(float(np.trace(adjacency.astype(int) @ adjacency.astype(int) @ adjacency.astype(int))) / 6.0))
+    integer_adjacency = adjacency.astype(int)
+    triangles = round(
+        float(np.trace(integer_adjacency @ integer_adjacency @ integer_adjacency)) / 6
+    )
     cycle_rank = int(max(0, edges - geometry.n_atoms + components))
 
     upper = np.triu_indices(geometry.n_atoms, 1)

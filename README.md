@@ -1,10 +1,54 @@
 # Quantum Basin Sampler
 
-Research code for comparing quantum-induced and classical sampling of basins
-in frustrated neutral-atom Ising landscapes.  The immediate target is a
-EuroHPC Quantum Pilot Access proposal for the 100-atom RUBY neutral-atom
-processor.  This repository currently runs simulations only; it does **not**
-claim to reproduce the final RUBY control stack or calibration.
+We study how quantum evolution redistributes probability across the basins of disordered and frustrated spin systems. See the [research roadmap](docs/research/ROADMAP.md) and [observable guide](docs/research/AUDIT.md). The original RUBY proposal and Rydberg simulations remain available for reference.
+
+## Current research direction
+
+The primary pathway now simulates locally coupled random-sign ±J Ising graphs
+on local machines and TRUBA. It groups connected minimum plateaus into basins,
+retains strict-descent endpoint diagnostics, and compares fixed-state quantum
+annealing with uniform, Metropolis, simulated-annealing and parallel-tempering
+samples across independent disorder draws.
+
+Start with the [signed simulation guide](docs/SIGNED_SIMULATION.md) for commands,
+basin definitions, units, outputs and HPC task execution. The
+[research assessment](docs/SIMULATION_REDESIGN.md) explains the scientific plan.
+The first implementation covers the foundational small-system phases; larger
+approximate simulations and advanced controls remain future work.
+
+```bash
+python -m pip install -e .
+qbasin signed-validate --config configs/signed_small.json
+qbasin signed-plan --config configs/signed_small.json --output results/signed_run
+qbasin signed-run --config configs/signed_small.json --output results/signed_run
+```
+
+The signed path requires NumPy, SciPy and Matplotlib. Install `.[ruby]` for the
+preserved Rydberg scan commands, or `.[emulators]` for Pasqal local emulators.
+
+The RUBY workflows and earlier audit below remain available for historical
+reproduction and optional future hardware studies. Their physical constraints
+and Gaussian-model examples do not define the primary ±J simulation model.
+
+## Local audit and RUBY preparation
+
+The accepted-project audit adds local **Emu-SV / Emu-MPS**, resumable size/geometry/backend
+sweeps, classical optimizations, and signed-Ising embedding diagnostics.
+Start with [the research audit](docs/RESEARCH_AUDIT.md),
+[emulator commands](docs/RUNNING_EMULATORS.md),
+[the RUBY runbook](docs/RUBY_RUNBOOK.md), and
+[the dense Gaussian signed-J analysis](docs/SIGNED_EMBEDDING.md).
+
+The physical scan still implements native repulsive geometric interactions.
+The new signed-model tools are not a certified spatial compiler or a claim
+that auxiliary spins preserve basin sampling dynamics.
+
+```bash
+python -m pip install -e '.[emulators]'
+qbasin scan --config configs/emulator_single.json --output results/single_sv
+qbasin sweep --config configs/emulator_smoke.json --output results/smoke
+qbasin sweep --config configs/emulator_scaling.json --output results/scaling --dry-run
+```
 
 ## Scientific question
 

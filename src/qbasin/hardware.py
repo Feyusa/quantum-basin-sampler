@@ -22,9 +22,10 @@ def pulser_sequence(
     pulse: PulseParameters,
     *,
     device_profile: str = "ruby_proxy",
+    device=None,
 ):
     """Build the exact Pulser sequence used by the simulation workflow."""
-    return build_sequence(geometry, pulse, device_profile)
+    return build_sequence(geometry, pulse, device_profile, device=device)
 
 
 def qaptiva_job_from_sequence(
@@ -119,9 +120,7 @@ def _piecewise_constant_segments(
     segments: list[tuple[float, float, float]] = []
     midpoint = (np.arange(ramp_steps, dtype=float) + 0.5) / ramp_steps
     for fraction in midpoint:
-        segments.append(
-            (pulse.rise_ns / ramp_steps, omega * fraction, delta_initial)
-        )
+        segments.append((pulse.rise_ns / ramp_steps, omega * fraction, delta_initial))
     for fraction in midpoint:
         delta = delta_initial + fraction * (delta_target - delta_initial)
         segments.append((pulse.sweep_ns / ramp_steps, omega, delta))
@@ -166,4 +165,3 @@ def qadence_circuit(
         )
     ]
     return qadence.QuantumCircuit(register, qadence.chain(*blocks))
-
