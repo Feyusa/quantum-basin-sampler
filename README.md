@@ -1,5 +1,7 @@
 # Quantum Basin Sampler
 
+> **Active research direction:** the [simulation-first research workflow](docs/research/README.md) prioritizes the physics and geometry of basin sampling and a staged theoretical/numerical investigation. The original RUBY-oriented proposal and verified examples below are preserved as historical implementation context; hardware restrictions remain in the present code and their separation is planned, not completed.
+
 Research code for comparing quantum-induced and classical sampling of basins
 in frustrated neutral-atom Ising landscapes.  The immediate target is a
 EuroHPC Quantum Pilot Access proposal for the 100-atom RUBY neutral-atom
